@@ -23,7 +23,7 @@ class Check:
 
 
 def _fields_present(es: Elasticsearch, patterns: list[str], wanted: list[str]) -> list[str]:
-    caps = es.field_caps(index=",".join(patterns), fields=",".join(wanted), ignore_unavailable=True, allow_no_indices=True)
+    caps = es.field_caps(index=",".join(patterns), fields=wanted, ignore_unavailable=True, allow_no_indices=True)
     return [f for f in wanted if f not in caps.get("fields", {})]
 
 
@@ -32,34 +32,85 @@ def run_checks(es: Elasticsearch, log_patterns: list[str], alert_patterns: list[
     try:
         info = es.info()
         version = info["version"]["number"]
-        checks.append(Check("elasticsearch_9x", version.startswith("9."), True, f"version {version}, cluster_uuid {info.get('cluster_uuid')}",
-                            "Thiết kế dành cho Elasticsearch 9.x; OpenSearch/Wazuh indexer không dùng được API key kiểu Elasticsearch"))
+        checks.append(
+            Check(
+                "elasticsearch_9x",
+                version.startswith("9."),
+                True,
+                f"version {version}, cluster_uuid {info.get('cluster_uuid')}",
+                "Thiết kế dành cho Elasticsearch 9.x; OpenSearch/Wazuh indexer không dùng được API key kiểu Elasticsearch",
+            )
+        )
     except ApiError as exc:
         if exc.meta.status == 403:
-            checks.append(Check("elasticsearch_9x", True, False, "key không có quyền monitor; không đọc được version/cluster_uuid",
-                                "Cấp thêm cluster privilege monitor hoặc nhập cluster_name trong wizard"))
+            checks.append(
+                Check(
+                    "elasticsearch_9x",
+                    True,
+                    False,
+                    "key không có quyền monitor; không đọc được version/cluster_uuid",
+                    "Cấp thêm cluster privilege monitor hoặc nhập cluster_name trong wizard",
+                )
+            )
         else:
             raise
     auth = es.security.authenticate()
     is_key = auth.get("authentication_type") == "api_key"
-    checks.append(Check("api_key_auth", is_key, True, f"user {auth.get('username')}, key {auth.get('api_key', {}).get('name')}",
-                        "Phải đăng nhập bằng API key, không dùng user/password"))
+    checks.append(
+        Check(
+            "api_key_auth",
+            is_key,
+            True,
+            f"user {auth.get('username')}, key {auth.get('api_key', {}).get('name')}",
+            "Phải đăng nhập bằng API key, không dùng user/password",
+        )
+    )
     priv = es.security.has_privileges(index=[{"names": log_patterns + alert_patterns, "privileges": LOG_PRIVILEGES}])
     missing = [f"{name}:{p}" for name, ps in priv["index"].items() for p, ok in ps.items() if not ok]
-    checks.append(Check("index_privileges", not missing, True, "đủ quyền" if not missing else "thiếu " + ", ".join(missing),
-                        "Tạo lại key theo contracts/elk/examples.json (api_key_request)"))
+    checks.append(
+        Check(
+            "index_privileges",
+            not missing,
+            True,
+            "đủ quyền" if not missing else "thiếu " + ", ".join(missing),
+            "Tạo lại key theo contracts/elk/examples.json (api_key_request)",
+        )
+    )
     log_count = es.count(index=",".join(log_patterns), ignore_unavailable=True, allow_no_indices=True)["count"]
-    checks.append(Check("sysmon_data_present", log_count > 0, True, f"{log_count} document",
-                        "Kiểm tra Elastic Agent đã cài Windows integration và bật kênh Sysmon"))
+    checks.append(
+        Check(
+            "sysmon_data_present",
+            log_count > 0,
+            True,
+            f"{log_count} document",
+            "Kiểm tra Elastic Agent đã cài Windows integration và bật kênh Sysmon",
+        )
+    )
     missing_log = _fields_present(es, log_patterns, LOG_REQUIRED_FIELDS)
-    checks.append(Check("sysmon_fields", not missing_log, True, "đủ trường" if not missing_log else "thiếu " + ", ".join(missing_log),
-                        "Thiếu event.ingested: dùng timestamp_strategy EVENT_TIME hoặc nhờ thêm ingest pipeline; thiếu process.*: có thể đang dùng Winlogbeat"))
+    checks.append(
+        Check(
+            "sysmon_fields",
+            not missing_log,
+            True,
+            "đủ trường" if not missing_log else "thiếu " + ", ".join(missing_log),
+            "Thiếu event.ingested: dùng timestamp_strategy EVENT_TIME hoặc nhờ thêm ingest pipeline; thiếu process.*: có thể đang dùng Winlogbeat",
+        )
+    )
     alert_count = es.count(index=",".join(alert_patterns), ignore_unavailable=True, allow_no_indices=True)["count"]
-    checks.append(Check("alerts_present", alert_count > 0, False, f"{alert_count} alert",
-                        "Chưa có alert: bật detection rules trong Kibana Security hoặc kiểm tra tên space"))
+    checks.append(
+        Check(
+            "alerts_present",
+            alert_count > 0,
+            False,
+            f"{alert_count} alert",
+            "Chưa có alert: bật detection rules trong Kibana Security hoặc kiểm tra tên space",
+        )
+    )
     if alert_count:
         missing_alert = _fields_present(es, alert_patterns, ALERT_REQUIRED_FIELDS)
-        checks.append(Check("alert_fields", not missing_alert, False, "đủ trường" if not missing_alert else "thiếu " + ", ".join(missing_alert)))
+        checks.append(
+            Check("alert_fields", not missing_alert, False, "đủ trường" if not missing_alert else "thiếu " + ", ".join(missing_alert))
+        )
     return checks
 
 

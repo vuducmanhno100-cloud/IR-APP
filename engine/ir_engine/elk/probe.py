@@ -134,7 +134,7 @@ def missing_privileges(rows: list[dict]) -> list[str]:
 
 
 def field_presence(es: Elasticsearch, pattern: str, wanted: list[str]) -> list[dict]:
-    caps = es.field_caps(index=pattern, fields=",".join(wanted), ignore_unavailable=True, allow_no_indices=True)
+    caps = es.field_caps(index=pattern, fields=wanted, ignore_unavailable=True, allow_no_indices=True)
     present = caps.get("fields", {})
     return [{"pattern": pattern, "field": f, "present": f in present} for f in wanted]
 

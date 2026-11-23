@@ -12,7 +12,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 from ..ingest.identity import get_path, parse_ts
 
 VERSION = "9.5.5"
-ERROR_TYPES = {401: "security_exception", 403: "security_exception", 429: "es_rejected_execution_exception", 503: "unavailable_shards_exception"}
+ERROR_TYPES = {
+    401: "security_exception",
+    403: "security_exception",
+    429: "es_rejected_execution_exception",
+    503: "unavailable_shards_exception",
+}
 
 
 def _aliases(index: str, source: dict) -> list[str]:
@@ -56,9 +61,7 @@ class FakeState:
         out = []
         for doc in self.docs:
             names = _aliases(doc["_index"], doc["_source"])
-            if any(fnmatch.fnmatchcase(n, p) for p in patterns for n in names) and any(
-                self.can_read(n) for n in names
-            ):
+            if any(fnmatch.fnmatchcase(n, p) for p in patterns for n in names) and any(self.can_read(n) for n in names):
                 out.append(doc)
         return out
 
@@ -95,7 +98,7 @@ def _range_ok(doc: dict, query: dict) -> bool:
 def _sort_value(doc: dict, sort: list) -> list:
     out = []
     for spec in sort:
-        (fname, _), = spec.items()
+        ((fname, _),) = spec.items()
         if fname == "_shard_doc":
             out.append(doc["_shard_doc"])
         else:
@@ -145,15 +148,25 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/" and method in ("GET", "HEAD"):
             if not st.monitor:
                 return self._error(403, "action [cluster:monitor/main] is unauthorized")
-            return self._send(200, {
-                "name": "fake-node", "cluster_name": st.cluster_name, "cluster_uuid": st.cluster_uuid,
-                "version": {"number": VERSION, "build_flavor": "default"}, "tagline": "You Know, for Search",
-            })
+            return self._send(
+                200,
+                {
+                    "name": "fake-node",
+                    "cluster_name": st.cluster_name,
+                    "cluster_uuid": st.cluster_uuid,
+                    "version": {"number": VERSION, "build_flavor": "default"},
+                    "tagline": "You Know, for Search",
+                },
+            )
         if path == "/_security/_authenticate":
-            return self._send(200, {
-                "username": st.username, "authentication_type": "api_key",
-                "api_key": {"id": st.api_key_id, "name": st.api_key_name},
-            })
+            return self._send(
+                200,
+                {
+                    "username": st.username,
+                    "authentication_type": "api_key",
+                    "api_key": {"id": st.api_key_id, "name": st.api_key_name},
+                },
+            )
         if path == "/_security/user/_has_privileges":
             index = {}
             for spec in body.get("index", []):
@@ -161,13 +174,20 @@ class Handler(BaseHTTPRequestHandler):
                     index[name] = {p: st.can_read(name) for p in spec["privileges"]}
             cluster = {p: st.monitor for p in body.get("cluster", [])}
             ok = all(all(v.values()) for v in index.values()) and all(cluster.values())
-            return self._send(200, {"username": st.username, "has_all_requested": ok, "cluster": cluster, "index": index, "application": {}})
+            return self._send(
+                200, {"username": st.username, "has_all_requested": ok, "cluster": cluster, "index": index, "application": {}}
+            )
         if path.endswith("/_field_caps"):
             target = path[1:].split("/")[0]
             docs = st.resolve(target)
             fields = {}
-            raw = body.get("fields") or query.get("fields") or ["*"]
-            wanted = ",".join(raw if isinstance(raw, list) else [raw]).split(",")
+            if "fields" in body:
+                raw = body["fields"]
+                # Real Elasticsearch treats a bare string in the body as a single field name; it does not split on
+                # commas there (only the query-string form is comma-separated). Passing "a,b" finds nothing.
+                wanted = list(raw) if isinstance(raw, list) else [raw]
+            else:
+                wanted = [f for item in (query.get("fields") or ["*"]) for f in item.split(",")]
             for f in wanted:
                 if any(_has_field(d["_source"], f) for d in docs):
                     fields[f] = {"keyword": {"type": "keyword", "searchable": True, "aggregatable": True}}
