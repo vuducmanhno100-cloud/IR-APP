@@ -58,7 +58,7 @@ def test_wizard_calls(fake):
     assert es.security.authenticate()["api_key"]["name"] == "ir-desktop-test"
     priv = es.security.has_privileges(index=[{"names": LOGS + ALERTS, "privileges": queries.LOG_PRIVILEGES}])
     assert priv["has_all_requested"] is True
-    caps = es.field_caps(index=LOGS[0], fields=",".join(queries.LOG_REQUIRED_FIELDS))
+    caps = es.field_caps(index=LOGS[0], fields=queries.LOG_REQUIRED_FIELDS)
     assert set(caps["fields"]) == set(queries.LOG_REQUIRED_FIELDS)
 
 
